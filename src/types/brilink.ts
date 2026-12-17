@@ -14,7 +14,8 @@ export type TransactionType =
   | 'topup_wallet'
   | 'tarik_tunai'
   | 'setor_tunai'
-  | 'isi_saldo';
+  | 'isi_saldo'
+  | 'transfer_wallet';
 
 export interface Transaction {
   id: string;
@@ -22,6 +23,8 @@ export interface Transaction {
   type: TransactionType;
   walletId: string;
   walletName: string;
+  targetWalletId?: string;
+  targetWalletName?: string;
   amount: number;
   adminFee: number;
   customerName: string;

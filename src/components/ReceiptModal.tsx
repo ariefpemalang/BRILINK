@@ -19,6 +19,7 @@ const TYPE_LABELS: Record<Transaction['type'], string> = {
   tarik_tunai: 'Tarik Tunai',
   setor_tunai: 'Setor Tunai',
   isi_saldo: 'Isi Saldo Wallet',
+  transfer_wallet: 'Transfer Antar Wallet',
 };
 
 export default function ReceiptModal({

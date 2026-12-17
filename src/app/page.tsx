@@ -40,6 +40,7 @@ const TRANSACTION_OPTIONS: { value: TransactionType; label: string; desc: string
   { value: 'setor_tunai', label: 'Setor Tunai', desc: 'Saldo wallet berkurang, kas tunai bertambah' },
   { value: 'tarik_tunai', label: 'Tarik Tunai', desc: 'Saldo wallet bertambah, kas tunai berkurang' },
   { value: 'isi_saldo', label: 'Isi Saldo Wallet (Mutasi)', desc: 'Tambah saldo ke wallet terpilih' },
+  { value: 'transfer_wallet', label: 'Transfer Antar Wallet', desc: 'Pindah saldo dari satu wallet ke wallet lain' },
 ];
 
 const WALLET_COLORS = ['#00529C', '#118EEA', '#E11D48', '#7C3AED', '#059669', '#D97706', '#0F172A'];
@@ -56,6 +57,7 @@ export default function HomePage() {
   // Form transaksi
   const [txType, setTxType] = useState<TransactionType>('transfer');
   const [selectedWalletId, setSelectedWalletId] = useState<string>('');
+  const [targetWalletId, setTargetWalletId] = useState<string>('');
   const [amount, setAmount] = useState<string>('');
   const [adminFee, setAdminFee] = useState<string>('5000');
   const [sellPrice, setSellPrice] = useState<string>('');
@@ -133,7 +135,7 @@ export default function HomePage() {
     const numAmount = Number(amount);
     const numSellPrice = Number(sellPrice);
     const numAdmin =
-      txType === 'isi_saldo'
+      txType === 'isi_saldo' || txType === 'transfer_wallet'
         ? 0
         : txType === 'ppob'
           ? numSellPrice - numAmount
@@ -162,6 +164,19 @@ export default function HomePage() {
       return;
     }
 
+    let destWallet: Wallet | undefined;
+    if (txType === 'transfer_wallet') {
+      destWallet = data.wallets.find((w) => w.id === targetWalletId);
+      if (!destWallet) {
+        setFormError('Pilih wallet tujuan terlebih dahulu.');
+        return;
+      }
+      if (destWallet.id === targetWallet.id) {
+        setFormError('Wallet asal dan wallet tujuan tidak boleh sama.');
+        return;
+      }
+    }
+
     // Hitung dampak saldo ke wallet terpilih dan kas tunai
     let walletImpact = 0;
     let cashImpact = 0;
@@ -173,6 +188,10 @@ export default function HomePage() {
     } else if (txType === 'isi_saldo') {
       // Tambah saldo ke wallet terpilih
       walletImpact = numAmount;
+      cashImpact = 0;
+    } else if (txType === 'transfer_wallet') {
+      // Pindah saldo dari wallet asal ke wallet tujuan
+      walletImpact = -numAmount;
       cashImpact = 0;
     } else {
       // Transfer, PPOB, Top Up E-Wallet, Setor Tunai -> wallet berkurang, kas tunai bertambah
@@ -194,6 +213,7 @@ export default function HomePage() {
       type: txType,
       walletId: targetWallet.id,
       walletName: targetWallet.name,
+      ...(destWallet ? { targetWalletId: destWallet.id, targetWalletName: destWallet.name } : {}),
       amount: numAmount,
       adminFee: numAdmin,
       customerName: customerName.trim(),
@@ -208,7 +228,15 @@ export default function HomePage() {
       if (w.id === targetWallet.id) {
         nextBalance += walletImpact;
       }
-      if (cashWallet && w.id === cashWallet.id && w.id !== targetWallet.id) {
+      if (txType === 'transfer_wallet' && destWallet && w.id === destWallet.id) {
+        nextBalance += numAmount;
+      }
+      if (
+        txType !== 'transfer_wallet' &&
+        cashWallet &&
+        w.id === cashWallet.id &&
+        w.id !== targetWallet.id
+      ) {
         nextBalance += cashImpact;
       }
       return { ...w, balance: nextBalance };
@@ -233,7 +261,15 @@ export default function HomePage() {
       if (w.id === tx.walletId) {
         nextBalance -= tx.walletImpact;
       }
-      if (cashWallet && w.id === cashWallet.id && w.id !== tx.walletId) {
+      if (tx.type === 'transfer_wallet' && tx.targetWalletId && w.id === tx.targetWalletId) {
+        nextBalance -= tx.amount;
+      }
+      if (
+        tx.type !== 'transfer_wallet' &&
+        cashWallet &&
+        w.id === cashWallet.id &&
+        w.id !== tx.walletId
+      ) {
         nextBalance -= tx.cashImpact;
       }
       return { ...w, balance: nextBalance };
@@ -482,7 +518,9 @@ export default function HomePage() {
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Pilih Wallet (BRI / DANA / DIGIPOS / MOBO / dll)
+                  {txType === 'transfer_wallet'
+                    ? 'Wallet Asal (Sumber Saldo)'
+                    : 'Pilih Wallet (BRI / DANA / DIGIPOS / MOBO / dll)'}
                 </label>
                 <select
                   value={selectedWalletId}
@@ -496,6 +534,29 @@ export default function HomePage() {
                   ))}
                 </select>
               </div>
+
+              {txType === 'transfer_wallet' && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Wallet Tujuan (Penerima Saldo)
+                  </label>
+                  <select
+                    value={targetWalletId}
+                    onChange={(e) => setTargetWalletId(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white font-medium"
+                  >
+                    <option value="">-- Pilih Wallet Tujuan --</option>
+                    {data.wallets
+                      .filter((w) => w.id !== selectedWalletId)
+                      .map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name} — Saldo: {formatRupiah(w.balance)}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
 
               {txType === 'ppob' ? (
                 <div className="space-y-2">
@@ -683,7 +744,9 @@ export default function HomePage() {
                               {TRANSACTION_OPTIONS.find((o) => o.value === tx.type)?.label}
                             </span>
                             <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
-                              {tx.walletName}
+                              {tx.targetWalletName
+                                ? `${tx.walletName} → ${tx.targetWalletName}`
+                                : tx.walletName}
                             </span>
                           </div>
                           <div className="text-xs text-slate-500 truncate mt-0.5">
