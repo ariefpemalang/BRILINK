@@ -58,6 +58,7 @@ export default function HomePage() {
   const [selectedWalletId, setSelectedWalletId] = useState<string>('');
   const [amount, setAmount] = useState<string>('');
   const [adminFee, setAdminFee] = useState<string>('5000');
+  const [sellPrice, setSellPrice] = useState<string>('');
   const [customerName, setCustomerName] = useState<string>('');
   const [reference, setReference] = useState<string>('');
   const [note, setNote] = useState<string>('');
@@ -130,14 +131,28 @@ export default function HomePage() {
     setFormError('');
 
     const numAmount = Number(amount);
-    const numAdmin = txType === 'isi_saldo' ? 0 : Number(adminFee || 0);
+    const numSellPrice = Number(sellPrice);
+    const numAdmin =
+      txType === 'isi_saldo'
+        ? 0
+        : txType === 'ppob'
+          ? numSellPrice - numAmount
+          : Number(adminFee || 0);
 
     if (!selectedWalletId) {
       setFormError('Pilih wallet terlebih dahulu.');
       return;
     }
     if (!numAmount || numAmount <= 0) {
-      setFormError('Masukkan nominal transaksi yang valid.');
+      setFormError(
+        txType === 'ppob'
+          ? 'Masukkan harga modal yang valid.'
+          : 'Masukkan nominal transaksi yang valid.'
+      );
+      return;
+    }
+    if (txType === 'ppob' && (!numSellPrice || numSellPrice < numAmount)) {
+      setFormError('Harga jual harus lebih besar atau sama dengan harga modal.');
       return;
     }
 
@@ -206,6 +221,7 @@ export default function HomePage() {
     });
 
     setAmount('');
+    setSellPrice('');
     setCustomerName('');
     setReference('');
     setNote('');
@@ -481,35 +497,75 @@ export default function HomePage() {
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
-                    Nominal (Rp)
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    placeholder="100000"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
-                  />
+              {txType === 'ppob' ? (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
+                        Harga Modal (Potong Saldo)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        required
+                        value={amount}
+                        onChange={(e) => setAmount(e.target.value)}
+                        placeholder="11250"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
+                        Harga Jual (Ke Pelanggan)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        required
+                        value={sellPrice}
+                        onChange={(e) => setSellPrice(e.target.value)}
+                        placeholder="13000"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                      />
+                    </div>
+                  </div>
+                  {Number(amount) > 0 && Number(sellPrice) >= Number(amount) && (
+                    <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl font-medium">
+                      Laba otomatis: {formatRupiah(Number(sellPrice) - Number(amount))}
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
-                    Biaya Admin (Rp)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    disabled={txType === 'isi_saldo'}
-                    value={txType === 'isi_saldo' ? '0' : adminFee}
-                    onChange={(e) => setAdminFee(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm disabled:bg-slate-100"
-                  />
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Nominal (Rp)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      placeholder="100000"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Biaya Admin (Rp)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      disabled={txType === 'isi_saldo'}
+                      value={txType === 'isi_saldo' ? '0' : adminFee}
+                      onChange={(e) => setAdminFee(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm disabled:bg-slate-100"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
