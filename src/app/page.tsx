@@ -1,69 +1,695 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Plus,
+  LogOut,
+  Wallet as WalletIcon,
+  ArrowUpRight,
+  ArrowDownLeft,
+  Printer,
+  Trash2,
+  Search,
+  TrendingUp,
+  Banknote,
+  Building2,
+} from 'lucide-react';
+import {
+  AccountData,
+  Transaction,
+  TransactionType,
+  UserSession,
+  Wallet,
+  WalletCategory,
+} from '@/types/brilink';
+import {
+  formatDateTime,
+  formatRupiah,
+  getActiveSession,
+  loadAccountData,
+  saveAccountData,
+  setActiveSession,
+} from '@/lib/storage';
+import LoginScreen from '@/components/LoginScreen';
+import ReceiptModal from '@/components/ReceiptModal';
+
+const TRANSACTION_OPTIONS: { value: TransactionType; label: string; desc: string }[] = [
+  { value: 'transfer', label: 'Transfer / Kirim Uang', desc: 'Saldo wallet berkurang, kas tunai bertambah' },
+  { value: 'ppob', label: 'PPOB / Pulsa / Data', desc: 'Saldo DIGIPOS/MOBO/Wallet berkurang, kas bertambah' },
+  { value: 'topup_wallet', label: 'Top Up E-Wallet (DANA, dll)', desc: 'Saldo wallet berkurang, kas tunai bertambah' },
+  { value: 'setor_tunai', label: 'Setor Tunai', desc: 'Saldo wallet berkurang, kas tunai bertambah' },
+  { value: 'tarik_tunai', label: 'Tarik Tunai', desc: 'Saldo wallet bertambah, kas tunai berkurang' },
+  { value: 'isi_saldo', label: 'Isi Saldo Wallet (Mutasi)', desc: 'Tambah saldo ke wallet terpilih' },
+];
+
+const WALLET_COLORS = ['#00529C', '#118EEA', '#E11D48', '#7C3AED', '#059669', '#D97706', '#0F172A'];
+
+export default function HomePage() {
+  const [session, setSession] = useState<UserSession | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const [data, setData] = useState<AccountData>({
+    wallets: [],
+    transactions: [],
+    storeName: 'Agen BRILink',
+  });
+
+  // Form transaksi
+  const [txType, setTxType] = useState<TransactionType>('transfer');
+  const [selectedWalletId, setSelectedWalletId] = useState<string>('');
+  const [amount, setAmount] = useState<string>('');
+  const [adminFee, setAdminFee] = useState<string>('5000');
+  const [customerName, setCustomerName] = useState<string>('');
+  const [reference, setReference] = useState<string>('');
+  const [note, setNote] = useState<string>('');
+  const [formError, setFormError] = useState<string>('');
+
+  // Tambah wallet baru
+  const [showAddWallet, setShowAddWallet] = useState(false);
+  const [newWalletName, setNewWalletName] = useState('');
+  const [newWalletCategory, setNewWalletCategory] = useState<WalletCategory>('ewallet');
+  const [newWalletBalance, setNewWalletBalance] = useState('0');
+  const [newWalletColor, setNewWalletColor] = useState(WALLET_COLORS[0]);
+
+  // Filter & struk
+  const [filterWalletId, setFilterWalletId] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
+
+  useEffect(() => {
+    const active = getActiveSession();
+    if (active) {
+      setSession(active);
+      const loaded = loadAccountData(active.email);
+      setData(loaded);
+      if (loaded.wallets.length > 0) {
+        setSelectedWalletId(loaded.wallets[0].id);
+      }
+    }
+    setMounted(true);
+  }, []);
+
+  const handleLogin = (newSession: UserSession) => {
+    setActiveSession(newSession);
+    setSession(newSession);
+    const loaded = loadAccountData(newSession.email);
+    setData(loaded);
+    if (loaded.wallets.length > 0) {
+      setSelectedWalletId(loaded.wallets[0].id);
+    }
+  };
+
+  const handleLogout = () => {
+    setActiveSession(null);
+    setSession(null);
+  };
+
+  const persistData = (next: AccountData) => {
+    setData(next);
+    if (session) {
+      saveAccountData(session.email, next);
+    }
+  };
+
+  const totalAssets = useMemo(
+    () => data.wallets.reduce((sum, w) => sum + w.balance, 0),
+    [data.wallets]
+  );
+
+  const totalProfit = useMemo(
+    () => data.transactions.reduce((sum, t) => sum + t.adminFee, 0),
+    [data.transactions]
+  );
+
+  const cashWallet = useMemo(
+    () => data.wallets.find((w) => w.category === 'cash'),
+    [data.wallets]
+  );
+
+  const handleAddTransaction = (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError('');
+
+    const numAmount = Number(amount);
+    const numAdmin = txType === 'isi_saldo' ? 0 : Number(adminFee || 0);
+
+    if (!selectedWalletId) {
+      setFormError('Pilih wallet terlebih dahulu.');
+      return;
+    }
+    if (!numAmount || numAmount <= 0) {
+      setFormError('Masukkan nominal transaksi yang valid.');
+      return;
+    }
+
+    const targetWallet = data.wallets.find((w) => w.id === selectedWalletId);
+    if (!targetWallet) {
+      setFormError('Wallet tidak ditemukan.');
+      return;
+    }
+
+    // Hitung dampak saldo ke wallet terpilih dan kas tunai
+    let walletImpact = 0;
+    let cashImpact = 0;
+
+    if (txType === 'tarik_tunai') {
+      // Pelanggan transfer ke wallet agen -> wallet bertambah, kas tunai berkurang
+      walletImpact = numAmount;
+      cashImpact = -(numAmount - numAdmin);
+    } else if (txType === 'isi_saldo') {
+      // Tambah saldo ke wallet terpilih
+      walletImpact = numAmount;
+      cashImpact = 0;
+    } else {
+      // Transfer, PPOB, Top Up E-Wallet, Setor Tunai -> wallet berkurang, kas tunai bertambah
+      walletImpact = -numAmount;
+      cashImpact = numAmount + numAdmin;
+    }
+
+    // Validasi saldo cukup jika memotong wallet
+    if (walletImpact < 0 && targetWallet.balance + walletImpact < 0) {
+      setFormError(
+        `Saldo ${targetWallet.name} tidak cukup (${formatRupiah(targetWallet.balance)}).`
+      );
+      return;
+    }
+
+    const newTx: Transaction = {
+      id: `tx-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      type: txType,
+      walletId: targetWallet.id,
+      walletName: targetWallet.name,
+      amount: numAmount,
+      adminFee: numAdmin,
+      customerName: customerName.trim(),
+      reference: reference.trim(),
+      note: note.trim(),
+      walletImpact,
+      cashImpact,
+    };
+
+    const updatedWallets = data.wallets.map((w) => {
+      let nextBalance = w.balance;
+      if (w.id === targetWallet.id) {
+        nextBalance += walletImpact;
+      }
+      if (cashWallet && w.id === cashWallet.id && w.id !== targetWallet.id) {
+        nextBalance += cashImpact;
+      }
+      return { ...w, balance: nextBalance };
+    });
+
+    persistData({
+      ...data,
+      wallets: updatedWallets,
+      transactions: [newTx, ...data.transactions],
+    });
+
+    setAmount('');
+    setCustomerName('');
+    setReference('');
+    setNote('');
+  };
+
+  const handleDeleteTransaction = (tx: Transaction) => {
+    const updatedWallets = data.wallets.map((w) => {
+      let nextBalance = w.balance;
+      if (w.id === tx.walletId) {
+        nextBalance -= tx.walletImpact;
+      }
+      if (cashWallet && w.id === cashWallet.id && w.id !== tx.walletId) {
+        nextBalance -= tx.cashImpact;
+      }
+      return { ...w, balance: nextBalance };
+    });
+
+    persistData({
+      ...data,
+      wallets: updatedWallets,
+      transactions: data.transactions.filter((item) => item.id !== tx.id),
+    });
+  };
+
+  const handleAddWallet = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newWalletName.trim()) return;
+    const newW: Wallet = {
+      id: `w-${Date.now()}`,
+      name: newWalletName.trim().toUpperCase(),
+      category: newWalletCategory,
+      balance: Number(newWalletBalance || 0),
+      color: newWalletColor,
+    };
+    const updatedWallets = [...data.wallets, newW];
+    persistData({ ...data, wallets: updatedWallets });
+    setSelectedWalletId(newW.id);
+    setNewWalletName('');
+    setNewWalletBalance('0');
+    setShowAddWallet(false);
+  };
+
+  const filteredTransactions = useMemo(() => {
+    return data.transactions.filter((t) => {
+      const matchWallet = filterWalletId === 'all' || t.walletId === filterWalletId;
+      const q = searchQuery.toLowerCase();
+      const matchSearch =
+        !q ||
+        t.walletName.toLowerCase().includes(q) ||
+        t.customerName.toLowerCase().includes(q) ||
+        t.reference.toLowerCase().includes(q) ||
+        t.note.toLowerCase().includes(q);
+      return matchWallet && matchSearch;
+    });
+  }, [data.transactions, filterWalletId, searchQuery]);
+
+  if (!mounted) return null;
+  if (!session) return <LoginScreen onLogin={handleLogin} />;
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      {/* Top Navbar */}
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-blue-700 text-white rounded-xl">
+              <Building2 className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="font-bold text-base sm:text-lg text-slate-900 leading-tight">
+                {data.storeName}
+              </h1>
+              <p className="text-xs text-slate-500">
+                Akun: <span className="font-medium text-blue-700">{session.email}</span>
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={handleLogout}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-red-600 hover:bg-red-50 border border-slate-200 rounded-xl transition cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Ganti Akun</span>
+          </button>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {/* Ringkasan Aset & Laba */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="bg-gradient-to-br from-blue-700 to-blue-900 text-white p-5 rounded-2xl shadow-sm">
+            <div className="flex items-center justify-between text-blue-100 text-xs mb-1">
+              <span>Total Semua Saldo & Kas</span>
+              <WalletIcon className="w-4 h-4" />
+            </div>
+            <div className="text-2xl font-bold">{formatRupiah(totalAssets)}</div>
+            <div className="text-[11px] text-blue-200 mt-1">
+              {data.wallets.length} wallet aktif
+            </div>
+          </div>
+
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <div className="flex items-center justify-between text-slate-500 text-xs mb-1">
+              <span>Total Laba Admin</span>
+              <TrendingUp className="w-4 h-4 text-emerald-600" />
+            </div>
+            <div className="text-2xl font-bold text-emerald-600">{formatRupiah(totalProfit)}</div>
+            <div className="text-[11px] text-slate-400 mt-1">
+              Dari {data.transactions.length} transaksi tercatat
+            </div>
+          </div>
+
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <div className="flex items-center justify-between text-slate-500 text-xs mb-1">
+              <span>Kas Tunai (Laci)</span>
+              <Banknote className="w-4 h-4 text-amber-600" />
+            </div>
+            <div className="text-2xl font-bold text-slate-900">
+              {formatRupiah(cashWallet?.balance ?? 0)}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-1">Otomatis update tiap transaksi</div>
+          </div>
+        </div>
+
+        {/* Daftar Wallet */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
+              Saldo Masing-Masing Wallet
+            </h2>
+            <button
+              onClick={() => setShowAddWallet(!showAddWallet)}
+              className="flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 px-3 py-1.5 rounded-xl border border-blue-200 transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Wallet</span>
+            </button>
+          </div>
+
+          {showAddWallet && (
+            <form
+              onSubmit={handleAddWallet}
+              className="bg-white p-4 rounded-2xl border border-blue-200 shadow-sm grid grid-cols-1 sm:grid-cols-5 gap-3 items-end"
+            >
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Nama Wallet</label>
+                <input
+                  type="text"
+                  required
+                  value={newWalletName}
+                  onChange={(e) => setNewWalletName(e.target.value)}
+                  placeholder="cth: OVO / BCA / GOPAY"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Kategori</label>
+                <select
+                  value={newWalletCategory}
+                  onChange={(e) => setNewWalletCategory(e.target.value as WalletCategory)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white"
+                >
+                  <option value="bank">Bank (BRI, BCA, dll)</option>
+                  <option value="ewallet">E-Wallet (DANA, OVO, dll)</option>
+                  <option value="ppob">PPOB (DIGIPOS, MOBO, dll)</option>
+                  <option value="other">Lainnya</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Saldo Awal</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={newWalletBalance}
+                  onChange={(e) => setNewWalletBalance(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Warna Kartu</label>
+                <div className="flex gap-1.5 py-1.5">
+                  {WALLET_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setNewWalletColor(c)}
+                      className={`w-6 h-6 rounded-full cursor-pointer ${
+                        newWalletColor === c ? 'ring-2 ring-offset-2 ring-slate-800' : ''
+                      }`}
+                      style={{ backgroundColor: c }}
+                    />
+                  ))}
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="bg-blue-700 hover:bg-blue-800 text-white font-semibold py-2 px-4 rounded-xl text-sm cursor-pointer"
+              >
+                Simpan Wallet
+              </button>
+            </form>
+          )}
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            {data.wallets.map((w) => (
+              <div
+                key={w.id}
+                onClick={() => setSelectedWalletId(w.id)}
+                className={`p-4 rounded-2xl border transition cursor-pointer bg-white ${
+                  selectedWalletId === w.id
+                    ? 'border-blue-600 ring-2 ring-blue-100'
+                    : 'border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span
+                    className="text-[11px] font-bold px-2 py-0.5 rounded-md text-white"
+                    style={{ backgroundColor: w.color }}
+                  >
+                    {w.name}
+                  </span>
+                  <span className="text-[10px] uppercase text-slate-400">{w.category}</span>
+                </div>
+                <div className="text-base sm:text-lg font-bold text-slate-900">
+                  {formatRupiah(w.balance)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Form Transaksi & Riwayat */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Form Catat Transaksi */}
+          <div className="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm h-fit">
+            <h2 className="text-base font-bold text-slate-900 mb-4">Catat Transaksi Baru</h2>
+            <form onSubmit={handleAddTransaction} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Jenis Transaksi
+                </label>
+                <select
+                  value={txType}
+                  onChange={(e) => setTxType(e.target.value as TransactionType)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white"
+                >
+                  {TRANSACTION_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  {TRANSACTION_OPTIONS.find((o) => o.value === txType)?.desc}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Pilih Wallet (BRI / DANA / DIGIPOS / MOBO / dll)
+                </label>
+                <select
+                  value={selectedWalletId}
+                  onChange={(e) => setSelectedWalletId(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white font-medium"
+                >
+                  {data.wallets.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name} — Saldo: {formatRupiah(w.balance)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Nominal (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    placeholder="100000"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Biaya Admin (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    disabled={txType === 'isi_saldo'}
+                    value={txType === 'isi_saldo' ? '0' : adminFee}
+                    onChange={(e) => setAdminFee(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm disabled:bg-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Nama Pelanggan
+                  </label>
+                  <input
+                    type="text"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="Opsional"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    No. Tujuan / Ref
+                  </label>
+                  <input
+                    type="text"
+                    value={reference}
+                    onChange={(e) => setReference(e.target.value)}
+                    placeholder="No. Rek / HP"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Catatan</label>
+                <input
+                  type="text"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="cth: Pulsa Telkomsel 50rb / Transfer BCA"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                />
+              </div>
+
+              {formError && (
+                <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl">
+                  {formError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="w-full bg-blue-700 hover:bg-blue-800 text-white font-semibold py-2.5 px-4 rounded-xl text-sm transition cursor-pointer"
+              >
+                Simpan & Potong Saldo Otomatis
+              </button>
+            </form>
+          </div>
+
+          {/* Riwayat Transaksi */}
+          <div className="lg:col-span-7 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h2 className="text-base font-bold text-slate-900">Riwayat Transaksi</h2>
+              <div className="flex gap-2">
+                <div className="relative flex-1 sm:w-48">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari nama / ref..."
+                    className="w-full pl-9 pr-3 py-1.5 border border-slate-300 rounded-xl text-xs"
+                  />
+                </div>
+                <select
+                  value={filterWalletId}
+                  onChange={(e) => setFilterWalletId(e.target.value)}
+                  className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs bg-white"
+                >
+                  <option value="all">Semua Wallet</option>
+                  {data.wallets.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {filteredTransactions.length === 0 ? (
+              <div className="text-center py-12 text-slate-400 text-sm">
+                Belum ada transaksi. Catat transaksi pertama Anda di sebelah kiri.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto pr-1">
+                {filteredTransactions.map((tx) => {
+                  const isPositiveWallet = tx.walletImpact >= 0;
+                  return (
+                    <div
+                      key={tx.id}
+                      className="py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70 px-2 rounded-xl transition"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div
+                          className={`p-2 rounded-xl shrink-0 ${
+                            isPositiveWallet
+                              ? 'bg-emerald-50 text-emerald-600'
+                              : 'bg-rose-50 text-rose-600'
+                          }`}
+                        >
+                          {isPositiveWallet ? (
+                            <ArrowDownLeft className="w-4 h-4" />
+                          ) : (
+                            <ArrowUpRight className="w-4 h-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-semibold text-slate-800">
+                              {TRANSACTION_OPTIONS.find((o) => o.value === tx.type)?.label}
+                            </span>
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
+                              {tx.walletName}
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-500 truncate mt-0.5">
+                            {tx.customerName || 'Pelanggan Umum'}
+                            {tx.reference ? ` • ${tx.reference}` : ''}
+                            {tx.note ? ` • ${tx.note}` : ''}
+                          </div>
+                          <div className="text-[11px] text-slate-400 mt-0.5">
+                            {formatDateTime(tx.createdAt)}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3 shrink-0">
+                        <div className="text-right">
+                          <div
+                            className={`text-sm font-bold ${
+                              isPositiveWallet ? 'text-emerald-600' : 'text-rose-600'
+                            }`}
+                          >
+                            {isPositiveWallet ? '+' : ''}
+                            {formatRupiah(tx.walletImpact)}
+                          </div>
+                          {tx.adminFee > 0 && (
+                            <div className="text-[11px] text-emerald-600 font-medium">
+                              Admin: +{formatRupiah(tx.adminFee)}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => setReceiptTx(tx)}
+                            title="Cetak Struk"
+                            className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
+                          >
+                            <Printer className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteTransaction(tx)}
+                            title="Hapus & Kembalikan Saldo"
+                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </main>
+
+      <ReceiptModal
+        transaction={receiptTx}
+        storeName={data.storeName}
+        agentEmail={session.email}
+        onClose={() => setReceiptTx(null)}
+      />
     </div>
   );
 }
