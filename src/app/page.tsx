@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { signOut, useSession } from 'next-auth/react';
 import {
   Plus,
   LogOut,
@@ -46,6 +47,7 @@ const TRANSACTION_OPTIONS: { value: TransactionType; label: string; desc: string
 const WALLET_COLORS = ['#00529C', '#118EEA', '#E11D48', '#7C3AED', '#059669', '#D97706', '#0F172A'];
 
 export default function HomePage() {
+  const { data: googleSession } = useSession();
   const [session, setSession] = useState<UserSession | null>(null);
   const [mounted, setMounted] = useState(false);
   const [data, setData] = useState<AccountData>({
@@ -79,6 +81,22 @@ export default function HomePage() {
   const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
 
   useEffect(() => {
+    if (googleSession?.user?.email) {
+      const gSession: UserSession = {
+        email: googleSession.user.email.toLowerCase(),
+        name: googleSession.user.name || googleSession.user.email.split('@')[0],
+      };
+      setActiveSession(gSession);
+      setSession(gSession);
+      const loaded = loadAccountData(gSession.email);
+      setData(loaded);
+      if (loaded.wallets.length > 0) {
+        setSelectedWalletId(loaded.wallets[0].id);
+      }
+      setMounted(true);
+      return;
+    }
+
     const active = getActiveSession();
     if (active) {
       setSession(active);
@@ -89,7 +107,7 @@ export default function HomePage() {
       }
     }
     setMounted(true);
-  }, []);
+  }, [googleSession]);
 
   const handleLogin = (newSession: UserSession) => {
     setActiveSession(newSession);
@@ -104,6 +122,9 @@ export default function HomePage() {
   const handleLogout = () => {
     setActiveSession(null);
     setSession(null);
+    if (googleSession) {
+      signOut({ redirect: false });
+    }
   };
 
   const persistData = (next: AccountData) => {
