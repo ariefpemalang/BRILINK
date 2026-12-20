@@ -2,6 +2,14 @@ import { AccountData, UserSession, Wallet } from '@/types/brilink';
 
 const SESSION_KEY = 'brilink_active_session';
 const DATA_PREFIX = 'brilink_account_data_';
+const USERS_KEY = 'brilink_registered_users';
+
+interface RegisteredUser {
+  email: string;
+  name: string;
+  storeName: string;
+  password: string;
+}
 
 export const DEFAULT_WALLETS: Wallet[] = [
   { id: 'w-bri', name: 'BRI', category: 'bank', balance: 10000000, color: '#00529C' },
@@ -76,4 +84,67 @@ export function saveAccountData(email: string, data: AccountData): void {
   if (typeof window === 'undefined') return;
   const key = `${DATA_PREFIX}${email.trim().toLowerCase()}`;
   localStorage.setItem(key, JSON.stringify(data));
+}
+
+function getRegisteredUsers(): Record<string, RegisteredUser> {
+  if (typeof window === 'undefined') return {};
+  const raw = localStorage.getItem(USERS_KEY);
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw) as Record<string, RegisteredUser>;
+  } catch {
+    return {};
+  }
+}
+
+export function registerAccount(params: {
+  email: string;
+  password: string;
+  name: string;
+  storeName: string;
+}): { ok: true; session: UserSession } | { ok: false; error: string } {
+  const email = params.email.trim().toLowerCase();
+  if (!email || !email.includes('@')) {
+    return { ok: false, error: 'Masukkan alamat email yang valid.' };
+  }
+  if (params.password.length < 6) {
+    return { ok: false, error: 'Password minimal 6 karakter.' };
+  }
+
+  const users = getRegisteredUsers();
+  if (users[email]) {
+    return { ok: false, error: 'Email sudah terdaftar. Silakan masuk.' };
+  }
+
+  const name = params.name.trim() || email.split('@')[0];
+  const storeName = params.storeName.trim() || `Agen BRILink (${name})`;
+
+  users[email] = { email, name, storeName, password: params.password };
+  localStorage.setItem(USERS_KEY, JSON.stringify(users));
+
+  // Inisialisasi database terisolasi untuk akun baru
+  const initialData: AccountData = {
+    wallets: DEFAULT_WALLETS.map((w) => ({ ...w })),
+    transactions: [],
+    storeName,
+  };
+  saveAccountData(email, initialData);
+
+  return { ok: true, session: { email, name } };
+}
+
+export function loginWithPassword(
+  emailInput: string,
+  password: string
+): { ok: true; session: UserSession } | { ok: false; error: string } {
+  const email = emailInput.trim().toLowerCase();
+  const users = getRegisteredUsers();
+  const user = users[email];
+  if (!user) {
+    return { ok: false, error: 'Email belum terdaftar. Silakan daftar akun terlebih dahulu.' };
+  }
+  if (user.password !== password) {
+    return { ok: false, error: 'Password salah.' };
+  }
+  return { ok: true, session: { email: user.email, name: user.name } };
 }
