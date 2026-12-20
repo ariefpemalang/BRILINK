@@ -9,6 +9,7 @@ interface RegisteredUser {
   name: string;
   storeName: string;
   password: string;
+  verified: boolean;
 }
 
 export const DEFAULT_WALLETS: Wallet[] = [
@@ -119,7 +120,7 @@ export function registerAccount(params: {
   const name = params.name.trim() || email.split('@')[0];
   const storeName = params.storeName.trim() || `Agen BRILink (${name})`;
 
-  users[email] = { email, name, storeName, password: params.password };
+  users[email] = { email, name, storeName, password: params.password, verified: false };
   localStorage.setItem(USERS_KEY, JSON.stringify(users));
 
   // Inisialisasi database terisolasi untuk akun baru
@@ -133,10 +134,21 @@ export function registerAccount(params: {
   return { ok: true, session: { email, name } };
 }
 
+export function markAccountVerified(emailInput: string): UserSession | null {
+  const email = emailInput.trim().toLowerCase();
+  const users = getRegisteredUsers();
+  const user = users[email];
+  if (!user) return null;
+  user.verified = true;
+  users[email] = user;
+  localStorage.setItem(USERS_KEY, JSON.stringify(users));
+  return { email: user.email, name: user.name };
+}
+
 export function loginWithPassword(
   emailInput: string,
   password: string
-): { ok: true; session: UserSession } | { ok: false; error: string } {
+): { ok: true; session: UserSession } | { ok: false; error: string; needsOtp?: boolean } {
   const email = emailInput.trim().toLowerCase();
   const users = getRegisteredUsers();
   const user = users[email];
@@ -145,6 +157,13 @@ export function loginWithPassword(
   }
   if (user.password !== password) {
     return { ok: false, error: 'Password salah.' };
+  }
+  if (!user.verified) {
+    return {
+      ok: false,
+      error: 'Akun belum diverifikasi OTP email. Silakan masukkan kode OTP terlebih dahulu.',
+      needsOtp: true,
+    };
   }
   return { ok: true, session: { email: user.email, name: user.name } };
 }
