@@ -67,9 +67,6 @@ export default function LoginScreen({ onLogin }: LoginScreenProps) {
       const res = loginWithPassword(email, password);
       if (!res.ok) {
         setError(res.error);
-        if (res.needsOtp) {
-          await sendOtpToEmail(email, email.split('@')[0]);
-        }
         return;
       }
       onLogin(res.session);
