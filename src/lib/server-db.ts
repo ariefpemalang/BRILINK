@@ -162,3 +162,29 @@ export function loginUserServer(
   }
   return { ok: true, session: { email: user.email, name: user.name } };
 }
+
+export function userExistsServer(emailInput: string): boolean {
+  const email = emailInput.trim().toLowerCase();
+  const users = readUsers();
+  return Boolean(users[email]);
+}
+
+export function resetPasswordServer(
+  emailInput: string,
+  newPassword: string
+): { ok: true } | { ok: false; error: string } {
+  const email = emailInput.trim().toLowerCase();
+  if (!newPassword || newPassword.length < 6) {
+    return { ok: false, error: 'Password baru minimal 6 karakter.' };
+  }
+  const users = readUsers();
+  const user = users[email];
+  if (!user) {
+    return { ok: false, error: 'Email tidak terdaftar.' };
+  }
+  user.passwordHash = hashPassword(newPassword);
+  user.verified = true;
+  users[email] = user;
+  writeUsers(users);
+  return { ok: true };
+}

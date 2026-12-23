@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
+import { userExistsServer } from '@/lib/server-db';
 
 const SECRET = process.env.NEXTAUTH_SECRET || 'brilink-otp-fallback-secret';
 
@@ -12,11 +13,19 @@ function signPayload(payload: object): string {
 
 export async function POST(req: Request) {
   try {
-    const { email, name } = (await req.json()) as { email?: string; name?: string };
+    const { email, name, purpose } = (await req.json()) as {
+      email?: string;
+      name?: string;
+      purpose?: 'register' | 'reset';
+    };
     const cleanEmail = (email || '').trim().toLowerCase();
 
     if (!cleanEmail || !cleanEmail.includes('@')) {
       return NextResponse.json({ error: 'Email tidak valid.' }, { status: 400 });
+    }
+
+    if (purpose === 'reset' && !userExistsServer(cleanEmail)) {
+      return NextResponse.json({ error: 'Email belum terdaftar.' }, { status: 404 });
     }
 
     const otp = String(Math.floor(100000 + Math.random() * 900000));
@@ -39,7 +48,10 @@ export async function POST(req: Request) {
       await transporter.sendMail({
         from: `"BRILink Pro SaaS" <${smtpUser}>`,
         to: cleanEmail,
-        subject: `Kode OTP Pendaftaran BRILink: ${otp}`,
+        subject:
+          purpose === 'reset'
+            ? `Kode OTP Reset Password BRILink: ${otp}`
+            : `Kode OTP Pendaftaran BRILink: ${otp}`,
         html: `
           <div style="font-family: sans-serif; max-width: 480px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px;">
             <h2 style="color: #1d4ed8; margin-bottom: 8px;">Verifikasi Email BRILink Pro</h2>

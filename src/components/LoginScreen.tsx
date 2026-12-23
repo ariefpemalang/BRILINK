@@ -10,26 +10,33 @@ interface LoginScreenProps {
 }
 
 export default function LoginScreen({ onLogin }: LoginScreenProps) {
-  const [mode, setMode] = useState<'login' | 'register' | 'otp'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'otp' | 'forgot' | 'reset_otp'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [name, setName] = useState('');
   const [storeName, setStoreName] = useState('');
   const [otp, setOtp] = useState('');
   const [otpToken, setOtpToken] = useState('');
   const [devOtpHint, setDevOtpHint] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const sendOtpToEmail = async (targetEmail: string, targetName: string) => {
+  const sendOtpToEmail = async (
+    targetEmail: string,
+    targetName: string,
+    purpose: 'register' | 'reset' = 'register'
+  ) => {
     setLoading(true);
     setError('');
+    setSuccessMsg('');
     setDevOtpHint('');
     try {
       const res = await fetch('/api/auth/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: targetEmail, name: targetName }),
+        body: JSON.stringify({ email: targetEmail, name: targetName, purpose }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -41,7 +48,8 @@ export default function LoginScreen({ onLogin }: LoginScreenProps) {
       if (data.devOtp) {
         setDevOtpHint(`SMTP belum diatur. Kode OTP uji coba Anda: ${data.devOtp}`);
       }
-      setMode('otp');
+      setOtp('');
+      setMode(purpose === 'reset' ? 'reset_otp' : 'otp');
       setLoading(false);
       return true;
     } catch {
@@ -122,6 +130,32 @@ export default function LoginScreen({ onLogin }: LoginScreenProps) {
     }
   };
 
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    try {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, otp, otpToken, newPassword }),
+      });
+      const data = await res.json();
+      setLoading(false);
+      if (!res.ok) {
+        setError(data.error || 'Gagal mereset password.');
+        return;
+      }
+      setNewPassword('');
+      setOtp('');
+      setSuccessMsg('Password berhasil diubah! Silakan masuk dengan password baru.');
+      setMode('login');
+    } catch {
+      setError('Gagal mereset password.');
+      setLoading(false);
+    }
+  };
+
   const quickAccounts: UserSession[] = [
     { email: 'agen.budi@gmail.com', name: 'Budi (Agen A)' },
     { email: 'agen.siti@gmail.com', name: 'Siti (Agen B)' },
@@ -151,7 +185,114 @@ export default function LoginScreen({ onLogin }: LoginScreenProps) {
             </p>
           </div>
 
-          {mode === 'otp' ? (
+          {mode === 'forgot' ? (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await sendOtpToEmail(email, email.split('@')[0], 'reset');
+              }}
+              className="space-y-4"
+            >
+              <div className="text-center space-y-1">
+                <h2 className="text-sm font-bold text-slate-800">Lupa Password</h2>
+                <p className="text-xs text-slate-500">
+                  Masukkan email terdaftar untuk menerima kode OTP reset password
+                </p>
+              </div>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setError('');
+                }}
+                placeholder="contoh: toko.anda@gmail.com"
+                className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+              {error && <p className="text-xs text-red-600 text-center">{error}</p>}
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white font-semibold py-2.5 px-4 rounded-xl text-sm transition cursor-pointer"
+              >
+                {loading ? 'Mengirim OTP...' : 'Kirim OTP Reset Password'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setError('');
+                }}
+                className="w-full text-xs text-slate-500 hover:underline cursor-pointer"
+              >
+                Kembali ke Login
+              </button>
+            </form>
+          ) : mode === 'reset_otp' ? (
+            <form onSubmit={handleResetPassword} className="space-y-4">
+              <div className="text-center space-y-1">
+                <div className="mx-auto w-10 h-10 bg-blue-100 text-blue-700 rounded-full flex items-center justify-center">
+                  <MailCheck className="w-5 h-5" />
+                </div>
+                <h2 className="text-sm font-bold text-slate-800">Reset Password</h2>
+                <p className="text-xs text-slate-500">
+                  Masukkan 6 digit OTP yang dikirim ke <strong>{email}</strong> dan password baru
+                </p>
+              </div>
+              {devOtpHint && (
+                <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-xl text-center font-medium">
+                  {devOtpHint}
+                </div>
+              )}
+              <input
+                type="text"
+                maxLength={6}
+                required
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
+                placeholder="6 digit kode OTP"
+                className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-center text-lg font-bold tracking-widest text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Password baru (minimal 6 karakter)"
+                className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+              {error && <p className="text-xs text-red-600 text-center">{error}</p>}
+              <button
+                type="submit"
+                disabled={loading || otp.length !== 6}
+                className="w-full bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white font-semibold py-2.5 px-4 rounded-xl text-sm transition cursor-pointer"
+              >
+                {loading ? 'Menyimpan...' : 'Simpan Password Baru'}
+              </button>
+              <div className="flex justify-between text-xs">
+                <button
+                  type="button"
+                  onClick={() => sendOtpToEmail(email, email.split('@')[0], 'reset')}
+                  disabled={loading}
+                  className="text-blue-700 hover:underline cursor-pointer"
+                >
+                  Kirim Ulang OTP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setError('');
+                  }}
+                  className="text-slate-500 hover:underline cursor-pointer"
+                >
+                  Kembali ke Login
+                </button>
+              </div>
+            </form>
+          ) : mode === 'otp' ? (
             <form onSubmit={handleVerifyOtp} className="space-y-4">
               <div className="text-center space-y-1">
                 <div className="mx-auto w-10 h-10 bg-blue-100 text-blue-700 rounded-full flex items-center justify-center">
@@ -315,7 +456,22 @@ export default function LoginScreen({ onLogin }: LoginScreenProps) {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Password</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-medium text-slate-700">Password</label>
+                    {mode === 'login' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMode('forgot');
+                          setError('');
+                          setSuccessMsg('');
+                        }}
+                        className="text-xs text-blue-700 hover:underline cursor-pointer"
+                      >
+                        Lupa Password?
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="password"
                     required
@@ -329,6 +485,11 @@ export default function LoginScreen({ onLogin }: LoginScreenProps) {
                   />
                 </div>
 
+                {successMsg && (
+                  <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 p-2 rounded-xl">
+                    {successMsg}
+                  </p>
+                )}
                 {error && <p className="text-xs text-red-600">{error}</p>}
 
                 <button
