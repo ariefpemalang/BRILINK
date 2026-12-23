@@ -326,6 +326,18 @@ export default function HomePage() {
     setShowAddWallet(false);
   };
 
+  const handleDeleteWallet = (walletId: string) => {
+    if (data.wallets.length <= 1) return;
+    const updatedWallets = data.wallets.filter((w) => w.id !== walletId);
+    persistData({ ...data, wallets: updatedWallets });
+    if (selectedWalletId === walletId && updatedWallets.length > 0) {
+      setSelectedWalletId(updatedWallets[0].id);
+    }
+    if (filterWalletId === walletId) {
+      setFilterWalletId('all');
+    }
+  };
+
   const filteredTransactions = useMemo(() => {
     return data.transactions.filter((t) => {
       const matchWallet = filterWalletId === 'all' || t.walletId === filterWalletId;
@@ -420,7 +432,7 @@ export default function HomePage() {
               className="flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 px-3 py-1.5 rounded-xl border border-blue-200 transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Tambah Wallet</span>
+              <span>{showAddWallet ? 'Tutup Kelola Wallet' : 'Kelola Wallet'}</span>
             </button>
           </div>
 
@@ -506,7 +518,22 @@ export default function HomePage() {
                   >
                     {w.name}
                   </span>
-                  <span className="text-[10px] uppercase text-slate-400">{w.category}</span>
+                  <div className="flex items-center gap-1">
+                    <span className="text-[10px] uppercase text-slate-400">{w.category}</span>
+                    {showAddWallet && data.wallets.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteWallet(w.id);
+                        }}
+                        title={`Hapus wallet ${w.name}`}
+                        className="p-1 text-red-500 hover:bg-red-50 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="text-base sm:text-lg font-bold text-slate-900">
                   {formatRupiah(w.balance)}
