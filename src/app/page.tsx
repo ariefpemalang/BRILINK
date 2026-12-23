@@ -27,8 +27,6 @@ import {
   formatDateTime,
   formatRupiah,
   getActiveSession,
-  loadAccountData,
-  saveAccountData,
   setActiveSession,
 } from '@/lib/storage';
 import LoginScreen from '@/components/LoginScreen';
@@ -80,6 +78,21 @@ export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
 
+  const fetchAccountFromServer = async (email: string) => {
+    try {
+      const res = await fetch(`/api/account?email=${encodeURIComponent(email)}`);
+      if (res.ok) {
+        const loaded = (await res.json()) as AccountData;
+        setData(loaded);
+        if (loaded.wallets.length > 0) {
+          setSelectedWalletId(loaded.wallets[0].id);
+        }
+      }
+    } catch (err) {
+      console.error('Gagal memuat data dari server:', err);
+    }
+  };
+
   useEffect(() => {
     if (googleSession?.user?.email) {
       const gSession: UserSession = {
@@ -88,11 +101,7 @@ export default function HomePage() {
       };
       setActiveSession(gSession);
       setSession(gSession);
-      const loaded = loadAccountData(gSession.email);
-      setData(loaded);
-      if (loaded.wallets.length > 0) {
-        setSelectedWalletId(loaded.wallets[0].id);
-      }
+      fetchAccountFromServer(gSession.email);
       setMounted(true);
       return;
     }
@@ -100,11 +109,7 @@ export default function HomePage() {
     const active = getActiveSession();
     if (active) {
       setSession(active);
-      const loaded = loadAccountData(active.email);
-      setData(loaded);
-      if (loaded.wallets.length > 0) {
-        setSelectedWalletId(loaded.wallets[0].id);
-      }
+      fetchAccountFromServer(active.email);
     }
     setMounted(true);
   }, [googleSession]);
@@ -112,11 +117,7 @@ export default function HomePage() {
   const handleLogin = (newSession: UserSession) => {
     setActiveSession(newSession);
     setSession(newSession);
-    const loaded = loadAccountData(newSession.email);
-    setData(loaded);
-    if (loaded.wallets.length > 0) {
-      setSelectedWalletId(loaded.wallets[0].id);
-    }
+    fetchAccountFromServer(newSession.email);
   };
 
   const handleLogout = () => {
@@ -130,7 +131,11 @@ export default function HomePage() {
   const persistData = (next: AccountData) => {
     setData(next);
     if (session) {
-      saveAccountData(session.email, next);
+      fetch('/api/account', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: session.email, data: next }),
+      }).catch((err) => console.error('Gagal menyimpan data ke server:', err));
     }
   };
 

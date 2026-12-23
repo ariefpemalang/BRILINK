@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
+import { markUserVerifiedServer } from '@/lib/server-db';
 
 const SECRET = process.env.NEXTAUTH_SECRET || 'brilink-otp-fallback-secret';
 
@@ -41,7 +42,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Kode OTP salah.' }, { status: 400 });
     }
 
-    return NextResponse.json({ ok: true });
+    const session = markUserVerifiedServer(email);
+    return NextResponse.json({ ok: true, session });
   } catch {
     return NextResponse.json({ error: 'Gagal memverifikasi OTP.' }, { status: 500 });
   }

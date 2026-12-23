@@ -4,7 +4,6 @@ import React, { useState } from 'react';
 import { signIn } from 'next-auth/react';
 import { ShieldCheck, Wallet, ArrowRight, UserPlus, LogIn, MailCheck } from 'lucide-react';
 import { UserSession } from '@/types/brilink';
-import { loginWithPassword, markAccountVerified, registerAccount } from '@/lib/storage';
 
 interface LoginScreenProps {
   onLogin: (session: UserSession) => void;
@@ -57,19 +56,43 @@ export default function LoginScreen({ onLogin }: LoginScreenProps) {
     setError('');
 
     if (mode === 'register') {
-      const res = registerAccount({ email, password, name, storeName });
-      if (!res.ok) {
-        setError(res.error);
-        return;
+      setLoading(true);
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password, name, storeName }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error || 'Gagal mendaftar.');
+          setLoading(false);
+          return;
+        }
+        await sendOtpToEmail(email, name);
+      } catch {
+        setError('Gagal terhubung ke server.');
+        setLoading(false);
       }
-      await sendOtpToEmail(email, name);
     } else if (mode === 'login') {
-      const res = loginWithPassword(email, password);
-      if (!res.ok) {
-        setError(res.error);
-        return;
+      setLoading(true);
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        });
+        const data = await res.json();
+        setLoading(false);
+        if (!res.ok) {
+          setError(data.error || 'Gagal masuk.');
+          return;
+        }
+        onLogin(data.session);
+      } catch {
+        setError('Gagal terhubung ke server.');
+        setLoading(false);
       }
-      onLogin(res.session);
     }
   };
 
@@ -89,10 +112,9 @@ export default function LoginScreen({ onLogin }: LoginScreenProps) {
         setLoading(false);
         return;
       }
-      const verifiedSession = markAccountVerified(email);
       setLoading(false);
-      if (verifiedSession) {
-        onLogin(verifiedSession);
+      if (data.session) {
+        onLogin(data.session);
       }
     } catch {
       setError('Gagal memverifikasi OTP.');
