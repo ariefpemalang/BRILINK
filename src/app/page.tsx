@@ -14,6 +14,7 @@ import {
   TrendingUp,
   Banknote,
   Building2,
+  Camera,
 } from 'lucide-react';
 import {
   AccountData,
@@ -31,6 +32,7 @@ import {
 } from '@/lib/storage';
 import LoginScreen from '@/components/LoginScreen';
 import ReceiptModal from '@/components/ReceiptModal';
+import ScanReceiptModal from '@/components/ScanReceiptModal';
 
 const TRANSACTION_OPTIONS: { value: TransactionType; label: string; desc: string }[] = [
   { value: 'transfer', label: 'Transfer / Kirim Uang', desc: 'Saldo wallet berkurang, kas tunai bertambah' },
@@ -77,6 +79,7 @@ export default function HomePage() {
   const [filterWalletId, setFilterWalletId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
+  const [showScanModal, setShowScanModal] = useState<boolean>(false);
 
   const fetchAccountFromServer = async (email: string) => {
     try {
@@ -137,6 +140,37 @@ export default function HomePage() {
         body: JSON.stringify({ email: session.email, data: next }),
       }).catch((err) => console.error('Gagal menyimpan data ke server:', err));
     }
+  };
+
+  const handleImportScannedTransactions = (
+    scannedTxs: Transaction[],
+    updateBalance: boolean
+  ) => {
+    let nextWallets = data.wallets;
+    if (updateBalance) {
+      nextWallets = data.wallets.map((w) => {
+        let balance = w.balance;
+        for (const tx of scannedTxs) {
+          if (tx.walletId === w.id) {
+            balance += tx.walletImpact;
+          }
+          if (w.category === 'cash' && tx.walletId !== w.id) {
+            balance += tx.cashImpact;
+          }
+        }
+        return { ...w, balance };
+      });
+    }
+
+    const nextTransactions = [...scannedTxs, ...data.transactions].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+
+    persistData({
+      ...data,
+      wallets: nextWallets,
+      transactions: nextTransactions,
+    });
   };
 
   const totalAssets = useMemo(
@@ -737,7 +771,17 @@ export default function HomePage() {
           {/* Riwayat Transaksi */}
           <div className="lg:col-span-7 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h2 className="text-base font-bold text-slate-900">Riwayat Transaksi</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-bold text-slate-900">Riwayat Transaksi</h2>
+                <button
+                  type="button"
+                  onClick={() => setShowScanModal(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold transition cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  Scan Foto
+                </button>
+              </div>
               <div className="flex gap-2">
                 <div className="relative flex-1 sm:w-48">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -862,6 +906,14 @@ export default function HomePage() {
         agentEmail={session.email}
         onClose={() => setReceiptTx(null)}
       />
+
+      {showScanModal && (
+        <ScanReceiptModal
+          wallets={data.wallets}
+          onClose={() => setShowScanModal(false)}
+          onImport={handleImportScannedTransactions}
+        />
+      )}
     </div>
   );
 }
